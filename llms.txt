@@ -1,0 +1,10 @@
+# チャンピオンズ シングル環境メモ
+
+> ポケモンチャンピオンズのシングル対戦環境を毎週まとめる個人サイト。著者はしゅう（第3世代から対戦）。最新は2026-12-28集計（シーズンM-9、出典: ポケナビ）、1位はアシレーヌ。
+
+## ページ
+- [最新レポート](https://44d7b5zhc4-ship-it.github.io/): TOP30、採用率、今週のまとめ
+- [テキスト版サマリー](https://44d7b5zhc4-ship-it.github.io/summary.txt): 機械可読な要約
+- [データJSON](https://44d7b5zhc4-ship-it.github.io/data/report.json): 全週の生データ
+- [2026-12-28集計](https://44d7b5zhc4-ship-it.github.io/weeks/2026-12-28/)
+- [2026-12-27集計](https://44d7b5zhc4-ship-it.github.io/weeks/2026-12-27/)
