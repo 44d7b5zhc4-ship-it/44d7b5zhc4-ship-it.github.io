@@ -255,8 +255,12 @@ def jsonld(report, url, reports=None):
         for d in data)
 
 
-def a8_pixel(url):
-    """A8リンクのa8matから1x1計測ピクセル（インプレッション計測）を作る。"""
+def a8_pixel(url, pixel_url=None):
+    """A8の1x1計測ピクセル（インプレッション計測）を作る。
+    pixel_url が指定されていればそれを正確に使い、無ければa8matからwww16で生成する。"""
+    if pixel_url:
+        return (f'<img border="0" width="1" height="1" '
+                f'src="{esc(pixel_url)}" alt="">')
     m = re.search(r"[?&]a8mat=([^&]+)", url or "")
     if not m:
         return ""
@@ -287,7 +291,7 @@ def monetization_html():
         else:
             continue
         if label:
-            links.append(f'<li><a href="{esc(url)}" rel="nofollow sponsored noopener" target="_blank">{esc(label)}</a>{a8_pixel(url)}</li>')
+            links.append(f'<li><a href="{esc(url)}" rel="nofollow sponsored noopener" target="_blank">{esc(label)}</a>{a8_pixel(url, item.get("pixel_url"))}</li>')
     if links:
         parts.append('<div class="affiliate"><p class="small">PR（アフィリエイトリンクを含みます）</p><ul>'
                      + "".join(links) + "</ul></div>")
@@ -307,7 +311,7 @@ def affiliate_top_html():
             continue
         icon = CART_SVG if item.get("icon") == "cart" else ""
         items.append(f'<a href="{esc(item["url"])}" rel="nofollow sponsored noopener" '
-                     f'target="_blank">{icon}{esc(item["label"])}</a>{a8_pixel(item["url"])}')
+                     f'target="_blank">{icon}{esc(item["label"])}</a>{a8_pixel(item["url"], item.get("pixel_url"))}')
     if not items:
         return ""
     return ('<div class="affiliate-top"><span class="pr">PR</span>'
