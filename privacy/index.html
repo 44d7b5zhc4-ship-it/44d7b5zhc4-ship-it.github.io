@@ -6,6 +6,7 @@
 <title>プライバシーポリシー</title>
 <meta name="description" content="当サイトのプライバシーポリシーと免責事項。">
 <link rel="canonical" href="https://44d7b5zhc4-ship-it.github.io/privacy/">
+
 <meta property="og:title" content="プライバシーポリシー">
 <meta property="og:description" content="当サイトのプライバシーポリシーと免責事項。">
 <meta property="og:type" content="article">
@@ -33,6 +34,14 @@ summary{cursor:pointer;padding:4px 0}
 footer{border-top:3px double #555;margin-top:44px;padding-top:12px;font-size:13px;color:#444}
 .news li{margin:6px 0}
 .up{color:#a33}.down{color:#36c}
+.poke{display:inline-flex;align-items:center;gap:8px}
+.poke-icon{position:relative;display:inline-block;width:40px;height:40px;flex:0 0 40px;vertical-align:middle}
+.poke-icon img{position:absolute;inset:0;width:40px;height:40px;object-fit:contain;image-rendering:pixelated}
+.poke-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;border:1px dotted #bbb;border-radius:50%}
+.poke-icon.big{width:64px;height:64px;flex-basis:64px}
+.poke-icon.big img{width:64px;height:64px}
+.top3{display:flex;flex-wrap:wrap;gap:18px;margin:8px 0}
+.top3 .poke{flex-direction:column;gap:2px;text-align:center;font-size:13px}
 @media(max-width:640px){table{font-size:13px}th,td{padding:4px 5px}header.site .title{font-size:21px}}
 </style>
 
@@ -59,7 +68,7 @@ footer{border-top:3px double #555;margin-top:44px;padding-top:12px;font-size:13p
 
 <footer>
 <p>書いてる人: しゅう。第3世代からポケモン対戦をしている。チャンピオンズのシングル環境を毎週まとめている。</p>
-<p class="small">非公式の個人サイト。ポケモンの名称等は各権利者に帰属する。数字の出典は各週ページに明記。</p>
+<p class="small">非公式の個人サイト。ポケモンの名称等は各権利者に帰属する。数字の出典は各週ページに明記。ドット絵はPokémon Showdownのスプライトを利用。</p>
 <p class="small"><a href="/privacy/">プライバシーポリシー</a>／<a href="/summary.txt">テキスト版サマリー</a>／<a href="/data/report.json">データ（JSON）</a>／<a href="/llms.txt">llms.txt</a></p>
 </footer>
 </main>

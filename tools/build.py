@@ -6,7 +6,7 @@ reports の各要素は getreport の report と同じ形（tallyDate, season, s
 entries[{rank,name,types,diff,moves,items,abilities,natures}], news[...]）を想定。
 moves等の要素は {"name":..., "rate":..., "type":...} 形式。
 """
-import json, html, os, shutil
+import json, html, os, shutil, csv, io
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _cfg_path = os.path.join(ROOT, "data/site-config.json")
@@ -37,10 +37,57 @@ summary{cursor:pointer;padding:4px 0}
 footer{border-top:3px double #555;margin-top:44px;padding-top:12px;font-size:13px;color:#444}
 .news li{margin:6px 0}
 .up{color:#a33}.down{color:#36c}
+.poke{display:inline-flex;align-items:center;gap:8px}
+.poke-icon{position:relative;display:inline-block;width:40px;height:40px;flex:0 0 40px;vertical-align:middle}
+.poke-icon img{position:absolute;inset:0;width:40px;height:40px;object-fit:contain;image-rendering:pixelated}
+.poke-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;border:1px dotted #bbb;border-radius:50%}
+.poke-icon.big{width:64px;height:64px;flex-basis:64px}
+.poke-icon.big img{width:64px;height:64px}
+.top3{display:flex;flex-wrap:wrap;gap:18px;margin:8px 0}
+.top3 .poke{flex-direction:column;gap:2px;text-align:center;font-size:13px}
 @media(max-width:640px){table{font-size:13px}th,td{padding:4px 5px}header.site .title{font-size:21px}}
 """
 
 def esc(x): return html.escape(str(x), quote=True)
+
+# ドット絵スプライト（Pokémon Showdown gen5）。slugが無い/数字形式のentry用に名前→slug対応を持つ。
+# 週次更新で新しいポケモンが入ったら、ここに1行足す（無ければ頭文字表示にフォールバック）。
+NAME_SLUG = {
+    "アシレーヌ": "primarina", "ガブリアス": "garchomp", "グソクムシャ": "golisopod",
+    "ボーマンダ": "salamence", "ヒードラン": "heatran", "ブリジュラス": "archaludon",
+    "マスカーニャ": "meowscarada", "カイリュー": "dragonite", "カバルドン": "hippowdon",
+    "ラティオス": "latios", "ミミッキュ": "mimikyu", "アーマーガア": "corviknight",
+    "ルカリオ": "lucario", "ゴリランダー": "rillaboom",
+    "イダイトウ(オス)": "basculegion", "イダイトウ（オス）": "basculegion",
+    "イダイトウ(メス)": "basculegion-f", "イダイトウ（メス）": "basculegion-f",
+    "リザードン": "charizard", "ゲンガー": "gengar", "ラティアス": "latias",
+    "メタグロス": "metagross", "サーフゴー": "gholdengo", "ギャラドス": "gyarados",
+    "グライオン": "gliscor", "レジエレキ": "regieleki",
+    "ゲッコウガ(きずな)": "greninja-ash", "ゲッコウガ（きずな）": "greninja-ash",
+    "エースバーン": "cinderace", "セグレイブ": "baxcalibur", "ヘイラッシャ": "dondozo",
+    "ギルガルド": "aegislash", "ウォッシュロトム": "rotom-wash", "ヒートロトム": "rotom-heat",
+    "カットロトム": "rotom-mow", "フロストロトム": "rotom-frost", "スピンロトム": "rotom-fan",
+    "イエッサン♂": "indeedee", "イエッサン♀": "indeedee-f",
+    "パフュートン♂": "oinkologne", "パフュートン♀": "oinkologne-f",
+}
+SPRITE_BASE = "https://play.pokemonshowdown.com/sprites/gen5"
+
+def sprite_slug(entry):
+    slug = (entry.get("slug") or "").strip().lower()
+    if slug and all(c.isalpha() or c == "-" for c in slug):
+        return slug
+    return NAME_SLUG.get(entry.get("name", ""))
+
+def icon(entry, big=False):
+    name = entry.get("name", "")
+    slug = sprite_slug(entry)
+    cls = "poke-icon big" if big else "poke-icon"
+    fallback = f'<span class="poke-fallback" aria-hidden="true">{esc(name[:1])}</span>'
+    if not slug:
+        return f'<span class="{cls}">{fallback}</span>'
+    return (f'<span class="{cls}">{fallback}'
+            f'<img src="{SPRITE_BASE}/{esc(slug)}.png" alt="{esc(name)}" '
+            f'loading="lazy" onerror="this.remove()"></span>')
 def diff_str(d):
     if d is None: return "－"
     if d > 0: return f'<span class="up">↑{d}</span>'
@@ -54,7 +101,97 @@ def rates(items, with_type=False):
         out.append(f'{esc(it["name"])}{t} {it["rate"]}%')
     return "、".join(out)
 
-def jsonld(report, url):
+from collections import Counter
+
+def prev_report(r, reports):
+    older = [w for w in reports if w["tallyDate"] < r["tallyDate"]]
+    return older[0] if older else None
+
+def aggregates(r):
+    types, items, moves = Counter(), Counter(), Counter()
+    for x in r["entries"]:
+        for t in x.get("types") or []: types[t] += 1
+        for it in x.get("items") or []: items[it["name"]] += 1
+        for mv in x.get("moves") or []: moves[mv["name"]] += 1
+    return types, items, moves
+
+def faq_items(r, reports):
+    e = r["entries"]
+    risers = sorted([x for x in e if (x.get("diff") or 0) > 0], key=lambda x: -x["diff"])
+    fallers = sorted([x for x in e if (x.get("diff") or 0) < 0], key=lambda x: x["diff"])
+    prev = prev_report(r, reports)
+    if prev:
+        prev_names = {x["name"] for x in prev["entries"]}
+        new = [x for x in e if x["name"] not in prev_names]
+        new_a = ("、".join(f'{x["name"]}（{x["rank"]}位）' for x in new)
+                 if new else f'前回（{prev["tallyDate"]}集計）と比べて、TOP30の顔ぶれに新規入りはありません。')
+    else:
+        new_a = "前回集計がないため、新規入りは判定できません。"
+    types, items, moves = aggregates(r)
+    top_type = types.most_common(1)[0] if types else ("－", 0)
+    top_item = items.most_common(1)[0] if items else ("－", 0)
+    return [
+        ("ポケモンチャンピオンズのシングルで今一番使われているポケモンは？",
+         f'{r["tallyDate"]}集計（シーズン{r["season"]}、出典: {r["sourceName"]}）では1位は{e[0]["name"]}です。2位{e[1]["name"]}、3位{e[2]["name"]}と続きます。'),
+        ("急上昇したポケモンは？",
+         ("、".join(f'{x["name"]}（{x["rank"]}位、↑{x["diff"]}）' for x in risers[:3]) + f'です。順位変動は{r.get("compareNote","前回")}の比較です。')
+         if risers else "順位を上げたポケモンはいません。"),
+        ("順位を下げたポケモンは？",
+         ("、".join(f'{x["name"]}（{x["rank"]}位、↓{abs(x["diff"])}）' for x in fallers[:3]) + "です。")
+         if fallers else "順位を下げたポケモンはいません。"),
+        ("TOP30への新規入りは？", new_a),
+        ("TOP30で一番多いタイプは？",
+         f'{top_type[0]}タイプで、TOP30中{top_type[1]}匹が該当します（複合タイプは両方に数えています）。'),
+        ("よく採用されている持ち物は？",
+         f'採用率上位に名前が挙がる回数が一番多いのは{top_item[0]}で、TOP30中{top_item[1]}匹の持ち物候補に入っています。'),
+        ("このデータの出典と集計日は？",
+         f'出典は{r["sourceName"]}（{r["sourceUrl"]}）、順位の集計日は{r["tallyDate"]}、採用率の集計日は{r.get("detailDate","")}です。シングル対戦のみのデータです。'),
+    ]
+
+def insight_lines(r, reports):
+    """現在の集計データだけから読み取れる範囲の見立て。過去世代比較はしない。"""
+    e = r["entries"]
+    lines = []
+    top = e[:3]
+    if all((x.get("diff") or 0) == 0 for x in top):
+        lines.append(f'上位3匹（{"、".join(x["name"] for x in top)}）は順位が動いておらず、'
+                     '上位の顔ぶれは固まってきていると見られます。')
+    else:
+        lines.append(f'1位は{e[0]["name"]}。上位の順位にも動きがあり、環境はまだ固まりきっていないと見られます。')
+    risers = sorted([x for x in e if (x.get("diff") or 0) >= 2], key=lambda x: -x["diff"])
+    if risers:
+        lines.append("2つ以上順位を上げたのは" +
+                     "、".join(f'{x["name"]}（{x["rank"]}位）' for x in risers[:4]) +
+                     "で、このあたりへの対策を意識する場面が増えていそうです。")
+    types, items, moves = aggregates(r)
+    if types:
+        t, c = types.most_common(1)[0]
+        lines.append(f'TOP30では{t}タイプが{c}匹と一番多く、{t}への打点や受けの用意が'
+                     '構築の前提になりやすい環境と見られます。')
+    mega = [x for x in e if x.get("items") and "ナイト" in x["items"][0]["name"]]
+    if mega:
+        lines.append(f'最多持ち物がメガストーン系なのはTOP30中{len(mega)}匹で、'
+                     'メガシンカ枠の取り合いが構築の軸になっていると見られます。')
+    if moves:
+        m, c = moves.most_common(1)[0]
+        lines.append(f'採用率上位に一番よく名前が挙がる技は{m}（{c}匹）で、'
+                     f'{m}を受けられるかどうかが選出に影響しそうです。')
+    return lines
+
+TYPE_EN = {"ノーマル":"Normal","ほのお":"Fire","みず":"Water","でんき":"Electric","くさ":"Grass",
+           "こおり":"Ice","かくとう":"Fighting","どく":"Poison","じめん":"Ground","ひこう":"Flying",
+           "エスパー":"Psychic","むし":"Bug","いわ":"Rock","ゴースト":"Ghost","ドラゴン":"Dragon",
+           "あく":"Dark","はがね":"Steel","フェアリー":"Fairy"}
+NAME_EN = {"greninja-ash": "Greninja (Ash)", "basculegion": "Basculegion (Male)",
+           "basculegion-f": "Basculegion (Female)", "rotom-wash": "Rotom-Wash",
+           "rotom-heat": "Rotom-Heat", "rotom-mow": "Rotom-Mow", "rotom-frost": "Rotom-Frost",
+           "rotom-fan": "Rotom-Fan", "indeedee": "Indeedee (Male)", "indeedee-f": "Indeedee (Female)"}
+def name_en(entry):
+    slug = sprite_slug(entry)
+    if not slug: return entry.get("name", "")
+    return NAME_EN.get(slug, "-".join(w.capitalize() for w in slug.split("-")))
+
+def jsonld(report, url, reports=None):
     items = [{"@type": "ListItem", "position": e["rank"], "name": e["name"]} for e in report["entries"]]
     data = [
         {"@context": "https://schema.org", "@type": "Article",
@@ -71,6 +208,10 @@ def jsonld(report, url):
         {"@context": "https://schema.org", "@type": "ItemList",
          "name": f'シングル使用率TOP30（{report["tallyDate"]}集計）',
          "numberOfItems": len(items), "itemListElement": items},
+        {"@context": "https://schema.org", "@type": "FAQPage",
+         "mainEntity": [{"@type": "Question", "name": q,
+                         "acceptedAnswer": {"@type": "Answer", "text": a}}
+                        for q, a in faq_items(report, reports or [report])]},
     ]
     return "\n".join(
         '<script type="application/ld+json">' + json.dumps(d, ensure_ascii=False) + "</script>"
@@ -120,16 +261,22 @@ def analytics_head():
     return (f'<script data-goatcounter="https://{esc(code)}.goatcounter.com/count" '
             'async src="//gc.zgo.at/count.js"></script>')
 
-def page(title, desc, url, body, report=None):
-    ld = jsonld(report, url) if report else ""
+def page(title, desc, url, body, report=None, reports=None, lang="ja", alternates=False):
+    ld = jsonld(report, url, reports) if report else ""
+    alt = ""
+    if alternates:
+        alt = (f'<link rel="alternate" hreflang="ja" href="{BASE}/">\n'
+               f'<link rel="alternate" hreflang="en" href="{BASE}/en/">\n'
+               f'<link rel="alternate" hreflang="x-default" href="{BASE}/">')
     return f"""<!DOCTYPE html>
-<html lang="ja">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(desc)}">
 <link rel="canonical" href="{url}">
+{alt}
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:type" content="article">
@@ -149,7 +296,7 @@ def page(title, desc, url, body, report=None):
 {monetization_html()}
 <footer>
 <p>書いてる人: {AUTHOR}。第3世代からポケモン対戦をしている。チャンピオンズのシングル環境を毎週まとめている。</p>
-<p class="small">非公式の個人サイト。ポケモンの名称等は各権利者に帰属する。数字の出典は各週ページに明記。</p>
+<p class="small">非公式の個人サイト。ポケモンの名称等は各権利者に帰属する。数字の出典は各週ページに明記。ドット絵はPokémon Showdownのスプライトを利用。</p>
 <p class="small"><a href="/privacy/">プライバシーポリシー</a>／<a href="/summary.txt">テキスト版サマリー</a>／<a href="/data/report.json">データ（JSON）</a>／<a href="/llms.txt">llms.txt</a></p>
 </footer>
 </main>
@@ -165,7 +312,7 @@ def report_body(r, reports, is_top=False):
     rise = "、".join(f'{x["name"]}（{x["rank"]}位、↑{x["diff"]}）' for x in risers) or "なし"
     fall = "、".join(f'{x["name"]}（{x["rank"]}位、↓{abs(x["diff"])}）' for x in fallers) or "なし"
     rows = "\n".join(
-        f'<tr><td class="num">{x["rank"]}</td><td>{esc(x["name"])}</td>'
+        f'<tr><td class="num">{x["rank"]}</td><td><span class="poke">{icon(x)}{esc(x["name"])}</span></td>'
         f'<td>{esc("・".join(x.get("types") or [])) or "－"}</td>'
         f'<td class="num">{diff_str(x.get("diff"))}</td>'
         f'<td>{esc(x["moves"][0]["name"]) if x.get("moves") else "－"}'
@@ -176,9 +323,9 @@ def report_body(r, reports, is_top=False):
     details = []
     for x in e:
         if not x.get("moves"):
-            details.append(f'<h3>{x["rank"]}位 {esc(x["name"])}</h3><p class="small">出典側に個別ページがないため、採用率の内訳は出せていない。</p>')
+            details.append(f'<h3><span class="poke">{icon(x)}{x["rank"]}位 {esc(x["name"])}</span></h3><p class="small">出典側に個別ページがないため、採用率の内訳は出せていない。</p>')
             continue
-        details.append(f"""<h3>{x["rank"]}位 {esc(x["name"])}（{esc("・".join(x.get("types") or []))}）</h3>
+        details.append(f"""<h3><span class="poke">{icon(x)}{x["rank"]}位 {esc(x["name"])}（{esc("・".join(x.get("types") or []))}）</span></h3>
 <table>
 <tr><th>技（採用率）</th><td>{rates(x["moves"], True)}</td></tr>
 <tr><th>持ち物</th><td>{rates(x["items"])}</td></tr>
@@ -198,11 +345,24 @@ def report_body(r, reports, is_top=False):
 <ul class="news">
 {lis}
 </ul>"""
+    types_c, items_c, moves_c = aggregates(r)
+    def agg_table(title, counter, unit):
+        rows_ = "".join(f'<tr><td>{esc(k)}</td><td class="num">{v}{unit}</td></tr>'
+                        for k, v in counter.most_common(10))
+        return f'<h3>{title}</h3><table>{rows_}</table>'
+    agg_html = (agg_table("タイプ別（TOP30内の出現数）", types_c, "匹")
+                + agg_table("持ち物別（採用率上位に挙がったポケモン数）", items_c, "匹")
+                + agg_table("技別（採用率上位に挙がったポケモン数）", moves_c, "匹"))
+    faq_html = "\n".join(f'<h3>Q. {esc(q)}</h3><p>{esc(a)}</p>' for q, a in faq_items(r, reports))
+    insight_html = "\n".join(f'<p>{esc(s)}</p>' for s in insight_lines(r, reports))
     return f"""<h1>シングル環境レポート {r["tallyDate"]}集計</h1>
 <p class="meta">シーズン{r["season"]}（{esc(r.get("seasonSpan",""))}）／シングル対戦のみ／集計日 {r["tallyDate"]}／採用率の集計日 {esc(r.get("detailDate",""))}／出典: <a href="{esc(r["sourceUrl"])}">{esc(r["sourceName"])}</a>／順位変動は{esc(r.get("compareNote","前回"))}の比較</p>
 <h2 id="summary">今週のまとめ</h2>
+<div class="top3">{''.join(f'<span class="poke">{icon(x, big=True)}<span>{x["rank"]}位 {esc(x["name"])}</span></span>' for x in e[:3])}</div>
 <p>上位3匹は{top3}。上がったのは{rise}。下がったのは{fall}。30位は{e[-1]["name"]}。</p>
-<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#weeks">過去の週</a>{'<a href="#other">その他</a>' if news else ''}</nav>
+<h2 id="insight">今週の見立て</h2>
+{insight_html}
+<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#insight">今週の見立て</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#agg">集計の切り口</a><a href="#faq">よくある質問</a><a href="#data">データ</a><a href="#weeks">過去の週</a>{'<a href="#other">その他</a>' if news else ''}</nav>
 <h2 id="top30">TOP30</h2>
 <table>
 <thead><tr><th class="num">順位</th><th>ポケモン</th><th>タイプ</th><th class="num">変動</th><th>最多の技</th><th>最多の持ち物</th></tr></thead>
@@ -213,11 +373,71 @@ def report_body(r, reports, is_top=False):
 <h2 id="detail">各ポケモンの採用率</h2>
 <p class="small">技・持ち物・特性・性格の採用率（{esc(r.get("detailDate",""))}集計、出典: {esc(r["sourceName"])}）。</p>
 {chr(10).join(details)}
+<h2 id="agg">集計の切り口</h2>
+<p class="small">TOP30のデータから数えたもの。タイプは複合タイプを両方に数える。持ち物・技は各ポケモンの採用率上位に名前が挙がった回数。</p>
+{agg_html}
+<h2 id="faq">よくある質問</h2>
+{faq_html}
+<h2 id="data">データ</h2>
+<ul>
+<li><a href="/data/latest.csv">最新週TOP30（CSV）</a></li>
+<li><a href="/data/{r["tallyDate"]}.csv">{r["tallyDate"]}集計TOP30（CSV）</a></li>
+<li><a href="/data/{r["tallyDate"]}.json">{r["tallyDate"]}集計（JSON）</a></li>
+<li><a href="/data/report.json">全週データ（JSON）</a></li>
+<li><a href="/summary.txt">テキスト版サマリー</a></li>
+<li><a href="/llms.txt">llms.txt</a></li>
+<li><a href="/en/">English summary</a></li>
+</ul>
 <h2 id="weeks">過去の週</h2>
 <ul>
 {weeks}
 </ul>
 {news}
+"""
+
+def csv_text(r):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["tally_date", "season", "rank", "name_ja", "name_en", "types", "diff",
+                "top_move", "top_move_rate", "top_item", "top_item_rate",
+                "top_ability", "top_ability_rate", "top_nature", "top_nature_rate", "source"])
+    for x in r["entries"]:
+        def top(key):
+            v = x.get(key) or []
+            return (v[0]["name"], v[0]["rate"]) if v else ("", "")
+        mv, it, ab, na = top("moves"), top("items"), top("abilities"), top("natures")
+        w.writerow([r["tallyDate"], r["season"], x["rank"], x["name"], name_en(x),
+                    "/".join(x.get("types") or []), x.get("diff"),
+                    mv[0], mv[1], it[0], it[1], ab[0], ab[1], na[0], na[1], r["sourceName"]])
+    return buf.getvalue()
+
+def en_body(r, reports):
+    e = r["entries"]
+    rows = "\n".join(
+        f'<tr><td class="num">{x["rank"]}</td><td><span class="poke">{icon(x)}{esc(name_en(x))}</span></td>'
+        f'<td>{esc(" / ".join(TYPE_EN.get(t, t) for t in x.get("types") or [])) or "-"}</td>'
+        f'<td class="num">{diff_str(x.get("diff"))}</td></tr>' for x in e[:10])
+    risers = sorted([x for x in e if (x.get("diff") or 0) > 0], key=lambda x: -x["diff"])[:3]
+    rise = ", ".join(f'{name_en(x)} (#{x["rank"]}, up {x["diff"]})' for x in risers) or "none"
+    return f"""<h1>Pokémon Champions Singles Meta Report — {r["tallyDate"]}</h1>
+<p class="meta">Season {r["season"]} / Singles only / Tallied {r["tallyDate"]} / Adoption rates tallied {esc(r.get("detailDate",""))} / Source: <a href="{esc(r["sourceUrl"])}">{esc(r["sourceName"])}</a> / Rank changes: {esc(r.get("compareNote",""))}</p>
+<h2>Summary</h2>
+<div class="top3">{''.join(f'<span class="poke">{icon(x, big=True)}<span>#{x["rank"]} {esc(name_en(x))}</span></span>' for x in e[:3])}</div>
+<p>The most used Pokémon in Singles is {esc(name_en(e[0]))}, followed by {esc(name_en(e[1]))} and {esc(name_en(e[2]))} ({r["tallyDate"]}, Season {r["season"]}). Biggest risers: {esc(rise)}. Rank #30 is {esc(name_en(e[-1]))}.</p>
+<h2>Top 10</h2>
+<table>
+<thead><tr><th class="num">Rank</th><th>Pokémon</th><th>Types</th><th class="num">Change</th></tr></thead>
+<tbody>
+{rows}
+</tbody>
+</table>
+<h2>Data</h2>
+<ul>
+<li><a href="/data/latest.csv">Latest Top 30 (CSV)</a></li>
+<li><a href="/data/report.json">All weeks (JSON)</a></li>
+<li><a href="/">Japanese report (full Top 30 with adoption rates)</a></li>
+</ul>
+<p class="small">Unofficial personal site by {AUTHOR}. Weekly archive pages keep each week's tally at a stable URL.</p>
 """
 
 def main():
@@ -229,14 +449,25 @@ def main():
     desc = (f'ポケモンチャンピオンズ シングル環境レポート。{latest["tallyDate"]}集計、'
             f'1位{latest["entries"][0]["name"]}。TOP30と採用率、出典{latest["sourceName"]}。')
     write("index.html", page(f'チャンピオンズ シングル環境メモ {latest["tallyDate"]}集計', desc,
-                             BASE + "/", report_body(latest, reports, True), latest))
+                             BASE + "/", report_body(latest, reports, True), latest, reports,
+                             alternates=True))
     for r in reports:
         url = f'{BASE}/weeks/{r["tallyDate"]}/'
         urls.append(url)
         d = (f'ポケモンチャンピオンズ シングル環境レポート {r["tallyDate"]}集計。'
              f'1位{r["entries"][0]["name"]}、30位{r["entries"][-1]["name"]}。出典{r["sourceName"]}。')
         write(f'weeks/{r["tallyDate"]}/index.html',
-              page(f'シングル環境レポート {r["tallyDate"]}集計', d, url, report_body(r, reports), r))
+              page(f'シングル環境レポート {r["tallyDate"]}集計', d, url, report_body(r, reports), r, reports))
+        write(f'data/{r["tallyDate"]}.csv', csv_text(r))
+        write(f'data/{r["tallyDate"]}.json', json.dumps(r, ensure_ascii=False, indent=2) + "\n")
+    write("data/latest.csv", csv_text(latest))
+    en_desc = (f'Pokémon Champions Singles meta report, tallied {latest["tallyDate"]} '
+               f'(Season {latest["season"]}). #1 {name_en(latest["entries"][0])}. '
+               f'Top 10, rank changes and data downloads. Source: {latest["sourceName"]}.')
+    write("en/index.html", page(f'Pokémon Champions Singles Meta Report {latest["tallyDate"]}',
+                                en_desc, BASE + "/en/", en_body(latest, reports),
+                                lang="en", alternates=True))
+    urls.append(BASE + "/en/")
 
     privacy_body = """<h1>プライバシーポリシー</h1>
 <h2>このサイトについて</h2>
@@ -272,9 +503,11 @@ def main():
 > ポケモンチャンピオンズのシングル対戦環境を毎週まとめる個人サイト。著者は{AUTHOR}（第3世代から対戦）。最新は{latest["tallyDate"]}集計（シーズン{latest["season"]}、出典: {latest["sourceName"]}）、1位は{latest["entries"][0]["name"]}。
 
 ## ページ
-- [最新レポート]({BASE}/): TOP30、採用率、今週のまとめ
+- [最新レポート]({BASE}/): TOP30、採用率、今週のまとめ、今週の見立て、集計の切り口、よくある質問（FAQ）
+- [English summary]({BASE}/en/): English summary with Top 10
 - [テキスト版サマリー]({BASE}/summary.txt): 機械可読な要約
 - [データJSON]({BASE}/data/report.json): 全週の生データ
+- [最新週CSV]({BASE}/data/latest.csv): 最新週TOP30のCSV
 """ + "".join(f'- [{r["tallyDate"]}集計]({BASE}/weeks/{r["tallyDate"]}/)\n' for r in reports))
     bots = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-Web", "anthropic-ai",
             "PerplexityBot", "Perplexity-User", "Google-Extended", "CCBot", "Applebot-Extended",
