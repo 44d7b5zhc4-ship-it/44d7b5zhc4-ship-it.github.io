@@ -6,7 +6,7 @@ reports の各要素は getreport の report と同じ形（tallyDate, season, s
 entries[{rank,name,types,diff,moves,items,abilities,natures}], news[...]）を想定。
 moves等の要素は {"name":..., "rate":..., "type":...} 形式。
 """
-import json, html, os, shutil, csv, io
+import json, html, os, shutil, csv, io, base64, struct, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _cfg_path = os.path.join(ROOT, "data/site-config.json")
@@ -71,6 +71,8 @@ NAME_SLUG = {
     "パフュートン♂": "oinkologne", "パフュートン♀": "oinkologne-f",
 }
 SPRITE_BASE = "https://play.pokemonshowdown.com/sprites/gen5"
+ICON_DIR = os.path.join(ROOT, "assets", "icons")
+_icon_ok = {}
 
 def sprite_slug(entry):
     slug = (entry.get("slug") or "").strip().lower()
@@ -78,16 +80,47 @@ def sprite_slug(entry):
         return slug
     return NAME_SLUG.get(entry.get("name", ""))
 
-def icon(entry, big=False):
+def ensure_icon(slug):
+    """アイコンを assets/icons/<slug>.svg として同梱する。
+    GitHubへのpushがUTF-8テキストのみ対応のため、PNGをbase64で埋め込んだSVGにする。
+    無ければビルド時に取得を試み、失敗したらFalse（頭文字フォールバック）。"""
+    if slug in _icon_ok:
+        return _icon_ok[slug]
+    path = os.path.join(ICON_DIR, slug + ".svg")
+    ok = os.path.exists(path)
+    if not ok:
+        try:
+            req = urllib.request.Request(f"{SPRITE_BASE}/{slug}.png",
+                                         headers={"User-Agent": "pokemon-report-site build"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                png = resp.read()
+            if png[:8] != b"\x89PNG\r\n\x1a\n":
+                raise ValueError("not png")
+            w, h = struct.unpack(">II", png[16:24])
+            b64 = base64.b64encode(png).decode()
+            svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
+                   f'viewBox="0 0 {w} {h}"><image width="{w}" height="{h}" '
+                   f'href="data:image/png;base64,{b64}"/></svg>\n')
+            os.makedirs(ICON_DIR, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(svg)
+            ok = True
+        except Exception as ex:
+            print(f"icon fetch failed: {slug}: {ex}")
+            ok = False
+    _icon_ok[slug] = ok
+    return ok
+
+def icon(entry, big=False, prefix=""):
     name = entry.get("name", "")
     slug = sprite_slug(entry)
     cls = "poke-icon big" if big else "poke-icon"
     fallback = f'<span class="poke-fallback" aria-hidden="true">{esc(name[:1])}</span>'
-    if not slug:
+    if not slug or not ensure_icon(slug):
         return f'<span class="{cls}">{fallback}</span>'
     return (f'<span class="{cls}">{fallback}'
-            f'<img src="{SPRITE_BASE}/{esc(slug)}.png" alt="{esc(name)}" '
-            f'loading="lazy" onerror="this.remove()"></span>')
+            f'<img src="{prefix}assets/icons/{esc(slug)}.svg" alt="{esc(name)}" '
+            f'onerror="this.remove()"></span>')
 def diff_str(d):
     if d is None: return "－"
     if d > 0: return f'<span class="up">↑{d}</span>'
@@ -305,6 +338,7 @@ def page(title, desc, url, body, report=None, reports=None, lang="ja", alternate
 """
 
 def report_body(r, reports, is_top=False):
+    prefix = "" if is_top else "../../"
     e = r["entries"]
     top3 = "、".join(f'{x["rank"]}位 {x["name"]}' for x in e[:3])
     risers = sorted([x for x in e if (x.get("diff") or 0) > 0], key=lambda x: -x["diff"])[:3]
@@ -312,7 +346,7 @@ def report_body(r, reports, is_top=False):
     rise = "、".join(f'{x["name"]}（{x["rank"]}位、↑{x["diff"]}）' for x in risers) or "なし"
     fall = "、".join(f'{x["name"]}（{x["rank"]}位、↓{abs(x["diff"])}）' for x in fallers) or "なし"
     rows = "\n".join(
-        f'<tr><td class="num">{x["rank"]}</td><td><span class="poke">{icon(x)}{esc(x["name"])}</span></td>'
+        f'<tr><td class="num">{x["rank"]}</td><td><span class="poke">{icon(x, prefix=prefix)}{esc(x["name"])}</span></td>'
         f'<td>{esc("・".join(x.get("types") or [])) or "－"}</td>'
         f'<td class="num">{diff_str(x.get("diff"))}</td>'
         f'<td>{esc(x["moves"][0]["name"]) if x.get("moves") else "－"}'
@@ -323,9 +357,9 @@ def report_body(r, reports, is_top=False):
     details = []
     for x in e:
         if not x.get("moves"):
-            details.append(f'<h3><span class="poke">{icon(x)}{x["rank"]}位 {esc(x["name"])}</span></h3><p class="small">出典側に個別ページがないため、採用率の内訳は出せていない。</p>')
+            details.append(f'<h3><span class="poke">{icon(x, prefix=prefix)}{x["rank"]}位 {esc(x["name"])}</span></h3><p class="small">出典側に個別ページがないため、採用率の内訳は出せていない。</p>')
             continue
-        details.append(f"""<h3><span class="poke">{icon(x)}{x["rank"]}位 {esc(x["name"])}（{esc("・".join(x.get("types") or []))}）</span></h3>
+        details.append(f"""<h3><span class="poke">{icon(x, prefix=prefix)}{x["rank"]}位 {esc(x["name"])}（{esc("・".join(x.get("types") or []))}）</span></h3>
 <table>
 <tr><th>技（採用率）</th><td>{rates(x["moves"], True)}</td></tr>
 <tr><th>持ち物</th><td>{rates(x["items"])}</td></tr>
@@ -335,16 +369,7 @@ def report_body(r, reports, is_top=False):
     weeks = "\n".join(
         f'<li><a href="/weeks/{w["tallyDate"]}/">{w["tallyDate"]}集計（シーズン{w["season"]}）</a>'
         + ("（最新）" if w is reports[0] else "") + "</li>" for w in reports)
-    news = ""
-    if r.get("news"):
-        lis = "\n".join(
-            f'<li>{esc(n["date"])}［{esc(n["category"])}］<a href="{esc(n["url"])}">{esc(n["title"])}</a></li>'
-            for n in r["news"])
-        news = f"""<h2 id="other">その他</h2>
-<p class="small">チャンピオンズ以外のポケモン公式ニュース。出典: {esc(r.get("newsSourceName","公式サイト"))}。</p>
-<ul class="news">
-{lis}
-</ul>"""
+    news = '<p class="small"><a href="/news/">その他ポケモン関連ニュース →</a></p>' 
     types_c, items_c, moves_c = aggregates(r)
     def agg_table(title, counter, unit):
         rows_ = "".join(f'<tr><td>{esc(k)}</td><td class="num">{v}{unit}</td></tr>'
@@ -358,11 +383,11 @@ def report_body(r, reports, is_top=False):
     return f"""<h1>シングル環境レポート {r["tallyDate"]}集計</h1>
 <p class="meta">シーズン{r["season"]}（{esc(r.get("seasonSpan",""))}）／シングル対戦のみ／集計日 {r["tallyDate"]}／採用率の集計日 {esc(r.get("detailDate",""))}／出典: <a href="{esc(r["sourceUrl"])}">{esc(r["sourceName"])}</a>／順位変動は{esc(r.get("compareNote","前回"))}の比較</p>
 <h2 id="summary">今週のまとめ</h2>
-<div class="top3">{''.join(f'<span class="poke">{icon(x, big=True)}<span>{x["rank"]}位 {esc(x["name"])}</span></span>' for x in e[:3])}</div>
+<div class="top3">{''.join(f'<span class="poke">{icon(x, big=True, prefix=prefix)}<span>{x["rank"]}位 {esc(x["name"])}</span></span>' for x in e[:3])}</div>
 <p>上位3匹は{top3}。上がったのは{rise}。下がったのは{fall}。30位は{e[-1]["name"]}。</p>
 <h2 id="insight">今週の見立て</h2>
 {insight_html}
-<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#insight">今週の見立て</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#agg">集計の切り口</a><a href="#faq">よくある質問</a><a href="#data">データ</a><a href="#weeks">過去の週</a>{'<a href="#other">その他</a>' if news else ''}</nav>
+<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#insight">今週の見立て</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#agg">集計の切り口</a><a href="#faq">よくある質問</a><a href="#data">データ</a><a href="#weeks">過去の週</a><a href="/news/">その他ニュース</a></nav>
 <h2 id="top30">TOP30</h2>
 <table>
 <thead><tr><th class="num">順位</th><th>ポケモン</th><th>タイプ</th><th class="num">変動</th><th>最多の技</th><th>最多の持ち物</th></tr></thead>
@@ -411,10 +436,33 @@ def csv_text(r):
                     mv[0], mv[1], it[0], it[1], ab[0], ab[1], na[0], na[1], r["sourceName"]])
     return buf.getvalue()
 
+
+def news_body(reports):
+    seen, items = set(), []
+    for r in reports:  # 新しい週から
+        for n in r.get("news") or []:
+            key = n.get("url") or n.get("title")
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append((n, r.get("newsSourceName", "公式サイト")))
+    items.sort(key=lambda t: t[0].get("date", ""), reverse=True)
+    lis = "\n".join(
+        f'<li>{esc(n["date"])}［{esc(n["category"])}］<a href="{esc(n["url"])}">{esc(n["title"])}</a>'
+        f' <span class="small">（出典: {esc(src)}）</span></li>'
+        for n, src in items)
+    return f"""<h1>その他ポケモン関連ニュース</h1>
+<p class="meta">チャンピオンズ以外のポケモン公式ニュースをまとめている。メインの<a href="/">シングル環境レポート</a>とは別ページ。</p>
+<ul class="news">
+{lis}
+</ul>
+<p class="small"><a href="/">← シングル環境レポートへ戻る</a></p>
+"""
+
 def en_body(r, reports):
     e = r["entries"]
     rows = "\n".join(
-        f'<tr><td class="num">{x["rank"]}</td><td><span class="poke">{icon(x)}{esc(name_en(x))}</span></td>'
+        f'<tr><td class="num">{x["rank"]}</td><td><span class="poke">{icon(x, prefix="../")}{esc(name_en(x))}</span></td>'
         f'<td>{esc(" / ".join(TYPE_EN.get(t, t) for t in x.get("types") or [])) or "-"}</td>'
         f'<td class="num">{diff_str(x.get("diff"))}</td></tr>' for x in e[:10])
     risers = sorted([x for x in e if (x.get("diff") or 0) > 0], key=lambda x: -x["diff"])[:3]
@@ -422,7 +470,7 @@ def en_body(r, reports):
     return f"""<h1>Pokémon Champions Singles Meta Report — {r["tallyDate"]}</h1>
 <p class="meta">Season {r["season"]} / Singles only / Tallied {r["tallyDate"]} / Adoption rates tallied {esc(r.get("detailDate",""))} / Source: <a href="{esc(r["sourceUrl"])}">{esc(r["sourceName"])}</a> / Rank changes: {esc(r.get("compareNote",""))}</p>
 <h2>Summary</h2>
-<div class="top3">{''.join(f'<span class="poke">{icon(x, big=True)}<span>#{x["rank"]} {esc(name_en(x))}</span></span>' for x in e[:3])}</div>
+<div class="top3">{''.join(f'<span class="poke">{icon(x, big=True, prefix="../")}<span>#{x["rank"]} {esc(name_en(x))}</span></span>' for x in e[:3])}</div>
 <p>The most used Pokémon in Singles is {esc(name_en(e[0]))}, followed by {esc(name_en(e[1]))} and {esc(name_en(e[2]))} ({r["tallyDate"]}, Season {r["season"]}). Biggest risers: {esc(rise)}. Rank #30 is {esc(name_en(e[-1]))}.</p>
 <h2>Top 10</h2>
 <table>
@@ -468,6 +516,10 @@ def main():
                                 en_desc, BASE + "/en/", en_body(latest, reports),
                                 lang="en", alternates=True))
     urls.append(BASE + "/en/")
+    write("news/index.html", page("その他ポケモン関連ニュース",
+                                  "チャンピオンズ以外のポケモン公式ニュース一覧。日付・カテゴリ・出典リンク付き。",
+                                  BASE + "/news/", news_body(reports)))
+    urls.append(BASE + "/news/")
 
     privacy_body = """<h1>プライバシーポリシー</h1>
 <h2>このサイトについて</h2>
@@ -505,6 +557,7 @@ def main():
 ## ページ
 - [最新レポート]({BASE}/): TOP30、採用率、今週のまとめ、今週の見立て、集計の切り口、よくある質問（FAQ）
 - [English summary]({BASE}/en/): English summary with Top 10
+- [その他ポケモン関連ニュース]({BASE}/news/): チャンピオンズ以外の公式ニュース一覧
 - [テキスト版サマリー]({BASE}/summary.txt): 機械可読な要約
 - [データJSON]({BASE}/data/report.json): 全週の生データ
 - [最新週CSV]({BASE}/data/latest.csv): 最新週TOP30のCSV

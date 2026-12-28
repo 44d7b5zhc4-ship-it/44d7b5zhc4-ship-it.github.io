@@ -5,6 +5,7 @@
 ## ページ
 - [最新レポート](https://44d7b5zhc4-ship-it.github.io/): TOP30、採用率、今週のまとめ、今週の見立て、集計の切り口、よくある質問（FAQ）
 - [English summary](https://44d7b5zhc4-ship-it.github.io/en/): English summary with Top 10
+- [その他ポケモン関連ニュース](https://44d7b5zhc4-ship-it.github.io/news/): チャンピオンズ以外の公式ニュース一覧
 - [テキスト版サマリー](https://44d7b5zhc4-ship-it.github.io/summary.txt): 機械可読な要約
 - [データJSON](https://44d7b5zhc4-ship-it.github.io/data/report.json): 全週の生データ
 - [最新週CSV](https://44d7b5zhc4-ship-it.github.io/data/latest.csv): 最新週TOP30のCSV
