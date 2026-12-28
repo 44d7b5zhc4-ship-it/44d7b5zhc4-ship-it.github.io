@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""data/report.json から静的サイト全体を再生成する。
+"""
+コメント: GitHub Discussionsへのリンク方式（アプリ不使用）。
+週データに任意項目 reader_comments_summary（文字列、または {count, summary} / {count, items[]}）
+がある週だけ「読者の声」欄を表示する。無い週は表示しない。
+data/report.json から静的サイト全体を再生成する。
 使い方: python3 tools/build.py
 週次更新: Spaceのgetreport結果を data/report.json の reports 先頭に追加/置換してから実行する。
 reports の各要素は getreport の report と同じ形（tallyDate, season, sourceName,
@@ -12,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _cfg_path = os.path.join(ROOT, "data/site-config.json")
 CONFIG = json.load(open(_cfg_path, encoding="utf-8")) if os.path.exists(_cfg_path) else {}
 BASE = CONFIG.get("base_url", "https://44d7b5zhc4-ship-it.github.io").rstrip("/")
+DISCUSSIONS_URL = CONFIG.get("discussions_url") or "https://github.com/44d7b5zhc4-ship-it/44d7b5zhc4-ship-it.github.io/discussions"
 AUTHOR = "しゅう"
 
 CSS = """
@@ -49,10 +54,46 @@ footer{border-top:3px double #555;margin-top:44px;padding-top:12px;font-size:13p
 .poke-icon.big img{width:64px;height:64px}
 .top3{display:flex;flex-wrap:wrap;gap:18px;margin:8px 0}
 .top3 .poke{flex-direction:column;gap:2px;text-align:center;font-size:13px}
+.comments{border:1px solid #c9bfa8;background:#f7f3e8;padding:12px 16px;margin:30px 0 10px}
+.comments h2{border-bottom:none;margin-top:0}
+.comments .btn{display:inline-block;border:1px solid #14507a;color:#14507a;padding:4px 14px;margin:4px 10px 4px 0;text-decoration:none;font-weight:bold;background:#fff}
+.comments .btn:hover{text-decoration:underline}
 @media(max-width:640px){table{font-size:13px}th,td{padding:4px 5px}header.site .title{font-size:21px}}
 """
 
 def esc(x): return html.escape(str(x), quote=True)
+
+def reader_comments_html(r):
+    """任意項目 reader_comments_summary がある週だけ「読者の声」を出す。"""
+    v = r.get("reader_comments_summary")
+    if not v:
+        return ""
+    if isinstance(v, str):
+        body = f"<p>{esc(v)}</p>"
+    elif isinstance(v, dict):
+        parts = []
+        if v.get("count") is not None:
+            parts.append(f'<p class="small">前回レポートへのコメント {esc(v["count"])}件のまとめ。</p>')
+        if v.get("summary"):
+            parts.append(f'<p>{esc(v["summary"])}</p>')
+        if v.get("items"):
+            parts.append("<ul>" + "".join(f"<li>{esc(x)}</li>" for x in v["items"]) + "</ul>")
+        body = "".join(parts)
+        if not body:
+            return ""
+    else:
+        return ""
+    return f'<h2 id="reader-comments">読者の声</h2>\n{body}\n'
+
+def comments_html():
+    return f"""<section class="comments">
+<h2 id="comments">コメント</h2>
+<p>感想や、数字の間違いの指摘などあればこちらへ。いただいたコメントは、次回のレポートで「読者の声」としてまとめることがあります。</p>
+<p><a class="btn" href="{DISCUSSIONS_URL}" target="_blank" rel="noopener">コメントを書く</a><a class="btn" href="{DISCUSSIONS_URL}" target="_blank" rel="noopener">コメントを見る</a></p>
+<p class="small">コメントの投稿にはGitHubアカウントが必要です（無料）。</p>
+</section>
+"""
+
 
 # ドット絵スプライト（Pokémon Showdown gen5）。slugが無い/数字形式のentry用に名前→slug対応を持つ。
 # 週次更新で新しいポケモンが入ったら、ここに1行足す（無ければ頭文字表示にフォールバック）。
@@ -426,7 +467,7 @@ def report_body(r, reports, is_top=False):
 <p>上位3匹は{top3}。上がったのは{rise}。下がったのは{fall}。30位は{e[-1]["name"]}。</p>
 <h2 id="insight">今週の見立て</h2>
 {insight_html}
-<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#insight">今週の見立て</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#agg">集計の切り口</a><a href="#faq">よくある質問</a><a href="#data">データ</a><a href="#weeks">過去の週</a><a href="/news/">その他ニュース</a></nav>
+<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#insight">今週の見立て</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#agg">集計の切り口</a><a href="#faq">よくある質問</a><a href="#data">データ</a><a href="#weeks">過去の週</a><a href="#comments">コメント</a><a href="/news/">その他ニュース</a></nav>
 <h2 id="top30">TOP30</h2>
 <table>
 <thead><tr><th class="num">順位</th><th>ポケモン</th><th>タイプ</th><th class="num">変動</th><th>最多の技</th><th>最多の持ち物</th></tr></thead>
@@ -457,6 +498,8 @@ def report_body(r, reports, is_top=False):
 {weeks}
 </ul>
 {news}
+{reader_comments_html(r)}
+{comments_html()}
 """
 
 def csv_text(r):
