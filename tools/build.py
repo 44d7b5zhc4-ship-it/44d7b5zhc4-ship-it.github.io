@@ -36,6 +36,10 @@ summary{cursor:pointer;padding:4px 0}
 .small{font-size:13px;color:#444}
 footer{border-top:3px double #555;margin-top:44px;padding-top:12px;font-size:13px;color:#444}
 .news li{margin:6px 0}
+.affiliate-top{border:1px solid #c9bfa8;background:#f7f3e8;padding:10px 14px;margin:0 0 22px;font-size:14px}
+.affiliate-top .pr{font-size:11px;font-weight:bold;color:#7a5b12;border:1px solid #c9bfa8;padding:1px 6px;margin-right:10px;vertical-align:middle}
+.affiliate-top a{display:inline-flex;align-items:center;gap:7px;font-weight:bold}
+.affiliate-top svg{flex:0 0 auto}
 .up{color:#a33}.down{color:#36c}
 .poke{display:inline-flex;align-items:center;gap:8px}
 .poke-icon{position:relative;display:inline-block;width:40px;height:40px;flex:0 0 40px;vertical-align:middle}
@@ -265,6 +269,8 @@ def monetization_html():
     links = []
     tag = (CONFIG.get("amazon_associate_id") or "").strip()
     for item in CONFIG.get("affiliate_links") or []:
+        if item.get("placement") == "top":
+            continue
         label = item.get("label", "")
         if item.get("asin") and tag:
             url = f'https://www.amazon.co.jp/dp/{item["asin"]}?tag={tag}'
@@ -278,6 +284,26 @@ def monetization_html():
         parts.append('<div class="affiliate"><p class="small">PR（アフィリエイトリンクを含みます）</p><ul>'
                      + "".join(links) + "</ul></div>")
     return "\n".join(parts)
+
+CART_SVG = ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" '
+            'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+            'stroke-linejoin="round" aria-hidden="true">'
+            '<circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/>'
+            '<path d="M2 3h3l2.6 12.4a1 1 0 0 0 1 .6h8.9a1 1 0 0 0 1-.8L20.5 7H6"/></svg>')
+
+def affiliate_top_html():
+    """placement=top のアフィリエイトリンクを、広告と分かるPR枠で上部に出す。"""
+    items = []
+    for item in CONFIG.get("affiliate_links") or []:
+        if item.get("placement") != "top" or not item.get("url") or not item.get("label"):
+            continue
+        icon = CART_SVG if item.get("icon") == "cart" else ""
+        items.append(f'<a href="{esc(item["url"])}" rel="nofollow sponsored noopener" '
+                     f'target="_blank">{icon}{esc(item["label"])}</a>')
+    if not items:
+        return ""
+    return ('<div class="affiliate-top"><span class="pr">PR</span>'
+            + "　".join(items) + "</div>")
 
 def adsense_head():
     pub = (CONFIG.get("adsense_publisher_id") or "").strip()
@@ -325,6 +351,7 @@ def page(title, desc, url, body, report=None, reports=None, lang="ja", alternate
 <div class="title"><a href="/" style="color:#222;text-decoration:none">チャンピオンズ シングル環境メモ</a></div>
 <div class="sub">書いてる人: {AUTHOR}（第3世代から対戦）／シングル環境を毎週まとめている</div>
 </header>
+{affiliate_top_html()}
 {body}
 {monetization_html()}
 <footer>
