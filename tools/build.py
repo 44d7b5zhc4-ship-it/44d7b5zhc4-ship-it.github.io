@@ -649,6 +649,9 @@ def main():
             "Meta-ExternalAgent", "Bytespider", "cohere-ai"]
     robots = "User-agent: *\nAllow: /\n\n" + "".join(f"User-agent: {b}\nAllow: /\n\n" for b in bots)
     robots += f"Sitemap: {BASE}/sitemap.xml\n"
+    # Subpath robots.txt files are ignored by crawlers; list sibling sites here (root).
+    robots += f"Sitemap: {BASE}/shadowverse-report/sitemap.xml\n"
+    robots += f"Sitemap: {BASE}/pokepoke-report/sitemap.xml\n"
     write("robots.txt", robots)
     sm = ['<?xml version="1.0" encoding="UTF-8"?>',
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
