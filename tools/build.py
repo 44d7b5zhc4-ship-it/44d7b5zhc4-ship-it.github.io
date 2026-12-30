@@ -4,7 +4,7 @@
 週データに任意項目 reader_comments_summary（文字列、または {count, summary} / {count, items[]}）
 がある週だけ「読者の声」欄を表示する。無い週は表示しない。
 任意項目 x_trend（{source, source_url, period, total, singles, doubles, headline, items[], note}）
-がある週だけ「X構築の傾向」欄を表示する。出典・集計期間・件数を明記し、
+がある週だけ「Xの声」欄を表示する。出典・集計期間・件数を明記し、
 シングルとダブルが混ざる数字は分けて書く。
 data/report.json から静的サイト全体を再生成する。
 使い方: python3 tools/build.py
@@ -89,7 +89,7 @@ def reader_comments_html(r):
     return f'<h2 id="reader-comments">読者の声</h2>\n{body}\n'
 
 def x_trend_html(r):
-    """任意項目 x_trend がある週だけ「X構築の傾向」を出す。"""
+    """任意項目 x_trend がある週だけ「Xの声」を出す。"""
     v = r.get("x_trend")
     if not v or not isinstance(v, dict):
         return ""
@@ -116,7 +116,7 @@ def x_trend_html(r):
         parts.append(f'<p class="small">{esc(v["note"])}</p>')
     if not parts:
         return ""
-    return '<h2 id="x-trend">X構築の傾向</h2>\n' + "\n".join(parts) + "\n"
+    return '<h2 id="x-trend">Xの声</h2>\n' + "\n".join(parts) + "\n"
 
 
 def comments_html():
@@ -494,7 +494,7 @@ def report_body(r, reports, is_top=False):
                 + agg_table("技別（採用率上位に挙がったポケモン数）", moves_c, "匹"))
     faq_html = "\n".join(f'<h3>Q. {esc(q)}</h3><p>{esc(a)}</p>' for q, a in faq_items(r, reports))
     insight_html = "\n".join(f'<p>{esc(s)}</p>' for s in insight_lines(r, reports))
-    x_trend_link = '<a href="#x-trend">X構築の傾向</a>' if r.get("x_trend") else '' 
+    x_trend_link = '<a href="#x-trend">Xの声</a>' if r.get("x_trend") else '' 
     return f"""<h1>シングル環境レポート {r["tallyDate"]}集計</h1>
 <p class="meta">シーズン{r["season"]}（{esc(r.get("seasonSpan",""))}）／シングル対戦のみ／集計日 {r["tallyDate"]}／採用率の集計日 {esc(r.get("detailDate",""))}／出典: <a href="{esc(r["sourceUrl"])}">{esc(r["sourceName"])}</a>／順位変動は{esc(r.get("compareNote","前回"))}の比較</p>
 <h2 id="summary">今週のまとめ</h2>
@@ -664,7 +664,7 @@ def main():
         lines.append(f'{x["rank"]}位 {x["name"]}（{"・".join(x.get("types") or [])}）技: {mv} / 持ち物: {rates(x["items"])} / 特性: {rates(x["abilities"])} / 性格: {rates(x["natures"])}')
     xt = latest.get("x_trend")
     if xt:
-        lines += ["", f'X構築の傾向（集計期間 {xt.get("period","")}、構築{xt.get("total","")}件、出典: {xt.get("source","")} {xt.get("source_url","")}）']
+        lines += ["", f'Xの声（集計期間 {xt.get("period","")}、構築{xt.get("total","")}件、出典: {xt.get("source","")} {xt.get("source_url","")}）']
         if xt.get("headline"): lines.append(xt["headline"])
         lines += [f'- {x}' for x in xt.get("items") or []]
         if xt.get("note"): lines.append(xt["note"])
