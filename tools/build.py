@@ -3,6 +3,9 @@
 コメント: GitHub Discussionsへのリンク方式（アプリ不使用）。
 週データに任意項目 reader_comments_summary（文字列、または {count, summary} / {count, items[]}）
 がある週だけ「読者の声」欄を表示する。無い週は表示しない。
+任意項目 x_trend（{source, source_url, period, total, singles, doubles, headline, items[], note}）
+がある週だけ「X構築の傾向」欄を表示する。出典・集計期間・件数を明記し、
+シングルとダブルが混ざる数字は分けて書く。
 data/report.json から静的サイト全体を再生成する。
 使い方: python3 tools/build.py
 週次更新: Spaceのgetreport結果を data/report.json の reports 先頭に追加/置換してから実行する。
@@ -84,6 +87,37 @@ def reader_comments_html(r):
     else:
         return ""
     return f'<h2 id="reader-comments">読者の声</h2>\n{body}\n'
+
+def x_trend_html(r):
+    """任意項目 x_trend がある週だけ「X構築の傾向」を出す。"""
+    v = r.get("x_trend")
+    if not v or not isinstance(v, dict):
+        return ""
+    parts = []
+    meta = []
+    if v.get("period"): meta.append(f'集計期間 {esc(v["period"])}')
+    if v.get("total") is not None:
+        t = f'構築{esc(v["total"])}件'
+        if v.get("singles") is not None or v.get("doubles") is not None:
+            t += f'（シングル{esc(v.get("singles","－"))}件・ダブル{esc(v.get("doubles","－"))}件）'
+        meta.append(t)
+    if v.get("source"):
+        src = esc(v["source"])
+        if v.get("source_url"):
+            src = f'<a href="{esc(v["source_url"])}">{src}</a>'
+        meta.append(f'出典: {src}')
+    if meta:
+        parts.append(f'<p class="small">{"／".join(meta)}</p>')
+    if v.get("headline"):
+        parts.append(f'<p>{esc(v["headline"])}</p>')
+    if v.get("items"):
+        parts.append("<ul>" + "".join(f"<li>{esc(x)}</li>" for x in v["items"]) + "</ul>")
+    if v.get("note"):
+        parts.append(f'<p class="small">{esc(v["note"])}</p>')
+    if not parts:
+        return ""
+    return '<h2 id="x-trend">X構築の傾向</h2>\n' + "\n".join(parts) + "\n"
+
 
 def comments_html():
     return f"""<section class="comments">
@@ -460,6 +494,7 @@ def report_body(r, reports, is_top=False):
                 + agg_table("技別（採用率上位に挙がったポケモン数）", moves_c, "匹"))
     faq_html = "\n".join(f'<h3>Q. {esc(q)}</h3><p>{esc(a)}</p>' for q, a in faq_items(r, reports))
     insight_html = "\n".join(f'<p>{esc(s)}</p>' for s in insight_lines(r, reports))
+    x_trend_link = '<a href="#x-trend">X構築の傾向</a>' if r.get("x_trend") else '' 
     return f"""<h1>シングル環境レポート {r["tallyDate"]}集計</h1>
 <p class="meta">シーズン{r["season"]}（{esc(r.get("seasonSpan",""))}）／シングル対戦のみ／集計日 {r["tallyDate"]}／採用率の集計日 {esc(r.get("detailDate",""))}／出典: <a href="{esc(r["sourceUrl"])}">{esc(r["sourceName"])}</a>／順位変動は{esc(r.get("compareNote","前回"))}の比較</p>
 <h2 id="summary">今週のまとめ</h2>
@@ -467,7 +502,7 @@ def report_body(r, reports, is_top=False):
 <p>上位3匹は{top3}。上がったのは{rise}。下がったのは{fall}。30位は{e[-1]["name"]}。</p>
 <h2 id="insight">今週の見立て</h2>
 {insight_html}
-<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#insight">今週の見立て</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#agg">集計の切り口</a><a href="#faq">よくある質問</a><a href="#data">データ</a><a href="#weeks">過去の週</a><a href="#comments">コメント</a><a href="/news/">その他ニュース</a></nav>
+<nav class="toc">目次: <a href="#summary">今週のまとめ</a><a href="#insight">今週の見立て</a><a href="#top30">TOP30</a><a href="#detail">各ポケモンの採用率</a><a href="#agg">集計の切り口</a>{x_trend_link}<a href="#faq">よくある質問</a><a href="#data">データ</a><a href="#weeks">過去の週</a><a href="#comments">コメント</a><a href="/news/">その他ニュース</a></nav>
 <h2 id="top30">TOP30</h2>
 <table>
 <thead><tr><th class="num">順位</th><th>ポケモン</th><th>タイプ</th><th class="num">変動</th><th>最多の技</th><th>最多の持ち物</th></tr></thead>
@@ -481,7 +516,7 @@ def report_body(r, reports, is_top=False):
 <h2 id="agg">集計の切り口</h2>
 <p class="small">TOP30のデータから数えたもの。タイプは複合タイプを両方に数える。持ち物・技は各ポケモンの採用率上位に名前が挙がった回数。</p>
 {agg_html}
-<h2 id="faq">よくある質問</h2>
+{x_trend_html(r)}<h2 id="faq">よくある質問</h2>
 {faq_html}
 <h2 id="data">データ</h2>
 <ul>
@@ -627,6 +662,12 @@ def main():
     for x in latest["entries"]:
         mv = rates(x["moves"], True) if x.get("moves") else "内訳なし"
         lines.append(f'{x["rank"]}位 {x["name"]}（{"・".join(x.get("types") or [])}）技: {mv} / 持ち物: {rates(x["items"])} / 特性: {rates(x["abilities"])} / 性格: {rates(x["natures"])}')
+    xt = latest.get("x_trend")
+    if xt:
+        lines += ["", f'X構築の傾向（集計期間 {xt.get("period","")}、構築{xt.get("total","")}件、出典: {xt.get("source","")} {xt.get("source_url","")}）']
+        if xt.get("headline"): lines.append(xt["headline"])
+        lines += [f'- {x}' for x in xt.get("items") or []]
+        if xt.get("note"): lines.append(xt["note"])
     if latest.get("news"):
         lines += ["", "その他（公式ニュース）:"]
         lines += [f'- {n["date"]} [{n["category"]}] {n["title"]} {n["url"]}' for n in latest["news"]]
