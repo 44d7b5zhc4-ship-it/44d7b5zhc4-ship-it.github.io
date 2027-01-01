@@ -613,7 +613,7 @@ def main():
     # トップ = 最新週
     desc = (f'ポケモンチャンピオンズ シングル環境レポート。{latest["tallyDate"]}集計、'
             f'1位{latest["entries"][0]["name"]}。TOP30と採用率、出典{latest["sourceName"]}。')
-    write("index.html", page(f'チャンピオンズ シングル環境メモ {latest["tallyDate"]}集計', desc,
+    write("index.html", page(f'ポケモンチャンピオンズ シングル使用率TOP30・環境レポート {latest["tallyDate"]}集計', desc,
                              BASE + "/", report_body(latest, reports, True), latest, reports,
                              alternates=True))
     for r in reports:
@@ -622,7 +622,7 @@ def main():
         d = (f'ポケモンチャンピオンズ シングル環境レポート {r["tallyDate"]}集計。'
              f'1位{r["entries"][0]["name"]}、30位{r["entries"][-1]["name"]}。出典{r["sourceName"]}。')
         write(f'weeks/{r["tallyDate"]}/index.html',
-              page(f'シングル環境レポート {r["tallyDate"]}集計', d, url, report_body(r, reports), r, reports))
+              page(f'ポケモンチャンピオンズ シングル使用率TOP30・環境レポート {r["tallyDate"]}集計', d, url, report_body(r, reports), r, reports))
         write(f'data/{r["tallyDate"]}.csv', csv_text(r))
         write(f'data/{r["tallyDate"]}.json', json.dumps(r, ensure_ascii=False, indent=2) + "\n")
     write("data/latest.csv", csv_text(latest))
@@ -673,7 +673,7 @@ def main():
         lines += [f'- {n["date"]} [{n["category"]}] {n["title"]} {n["url"]}' for n in latest["news"]]
     lines += ["", f'週ページ: {BASE}/weeks/{latest["tallyDate"]}/', f'データ: {BASE}/data/report.json']
     write("summary.txt", "\n".join(lines) + "\n")
-    write("llms.txt", f"""# チャンピオンズ シングル環境メモ
+    write("llms.txt", f"""# ポケモンチャンピオンズ シングル環境レポート
 
 > ポケモンチャンピオンズのシングル対戦環境を毎週まとめる個人サイト。著者は{AUTHOR}（第3世代から対戦）。最新は{latest["tallyDate"]}集計（シーズン{latest["season"]}、出典: {latest["sourceName"]}）、1位は{latest["entries"][0]["name"]}。
 
